@@ -11,36 +11,47 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
 
     output.create(height, width, input.type());
 
-    const float kv = 1.0f / 25.0f;
-    int k = 2;
+    const int k = 5;
+    const float kv = 1.0f / 121.0f;
+
+    unsigned char* in  = input.data;
+    unsigned char* out = output.data;
+    int stride = width * chans;
 
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
 
-            if (y < k || y >= height-k || x < k || x >= width-k) {
-                unsigned char* outp = output.ptr<unsigned char>(y) + x*chans;
-                const unsigned char* inp  = input.ptr<unsigned char>(y)  + x*chans;
-                memcpy(outp, inp, chans);
+            int idx = y * stride + x * chans;
+
+            // ----- Border: just copy -----
+            if (y < k || y >= height - k || x < k || x >= width - k) {
+                for (int c = 0; c < chans; ++c)
+                    out[idx + c] = in[idx + c];
                 continue;
             }
 
-            float sum[3] = {0,0,0};
+            // ----- Sum neighborhood -----
+            float sum0 = 0, sum1 = 0, sum2 = 0;
 
-            for (int dy=-k; dy<=k; dy++) {
-                const unsigned char* rowp = input.ptr<unsigned char>(y+dy);
-                for (int dx=-k; dx<=k; dx++) {
-                    const unsigned char* p = rowp + (x+dx)*chans;
-                    for (int c=0; c<chans; c++)
-                        sum[c] += kv * p[c];
+            for (int dy = -k; dy <= k; ++dy) {
+                int row = (y + dy) * stride;
+                for (int dx = -k; dx <= k; ++dx) {
+                    int p = row + (x + dx) * chans;
+
+                    sum0 += in[p + 0] * kv;
+                    sum1 += in[p + 1] * kv;
+                    sum2 += in[p + 2] * kv;
                 }
             }
 
-            unsigned char* outp = output.ptr<unsigned char>(y) + x*chans;
-            for (int c=0; c<3; c++)
-                outp[c] = (unsigned char)sum[c];
+            // ----- Store blurred value -----
+            out[idx + 0] = (unsigned char)sum0;
+            out[idx + 1] = (unsigned char)sum1;
+            out[idx + 2] = (unsigned char)sum2;
         }
     }
 }
+
 
 int main(int argc, char** argv)
 {
@@ -59,7 +70,7 @@ int main(int argc, char** argv)
     const char* in_name  = argv[1];
     const char* out_name = argv[2];
 
-    int width, height, chans, N = 60;
+    int width, height, chans, N = 30;
     int frame_bytes, total_bytes;
 
     unsigned char* big_buffer = NULL;  // only rank0 allocates
