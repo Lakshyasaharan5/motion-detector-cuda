@@ -48,6 +48,64 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
     }
 }
 
+void blurImageFast(const cv::Mat& input, cv::Mat& output)
+{
+    int width  = input.cols;
+    int height = input.rows;
+    int chans  = input.channels();
+
+    output.create(height, width, input.type());
+
+    int k = 2; // radius for 5x5 (kernel size = 2*k + 1 = 5)
+
+    // TEMP buffer for horizontal pass
+    cv::Mat temp(height, width, input.type());
+
+    // ---- HORIZONTAL PASS (1 x 5 box blur) ----
+    for (int y = 0; y < height; ++y) {
+        const uchar* in_row = input.ptr<uchar>(y);
+        uchar* temp_row = temp.ptr<uchar>(y);
+
+        for (int x = 0; x < width; ++x) {
+            for (int c = 0; c < chans; ++c) {
+
+                int sum = 0;
+                // accumulate 5 horizontal pixels
+                for (int dx = -k; dx <= k; ++dx) {
+                    int xx = x + dx;
+                    if (xx < 0) xx = 0;
+                    if (xx >= width) xx = width - 1;
+
+                    sum += in_row[xx * chans + c];
+                }
+                temp_row[x * chans + c] = sum / 5;
+            }
+        }
+    }
+
+    // ---- VERTICAL PASS (5 x 1 box blur) ----
+    for (int y = 0; y < height; ++y) {
+        uchar* out_row = output.ptr<uchar>(y);
+
+        for (int x = 0; x < width; ++x) {
+            for (int c = 0; c < chans; ++c) {
+
+                int sum = 0;
+                // accumulate 5 vertical pixels
+                for (int dy = -k; dy <= k; ++dy) {
+                    int yy = y + dy;
+                    if (yy < 0) yy = 0;
+                    if (yy >= height) yy = height - 1;
+
+                    sum += temp.ptr<uchar>(yy)[x * chans + c];
+                }
+                out_row[x * chans + c] = sum / 5;
+            }
+        }
+    }
+}
+
+
 int main(int argc, char** argv)
 {
     if (argc < 3) {
@@ -74,9 +132,10 @@ int main(int argc, char** argv)
 
     int frame_index = 0;
     cv::Mat frame, blurred;
-    while (cap.read(frame) && !frame.empty() && frame_index < 600) {
-        //blurImage(frame, blurred);
-        cv::blur(frame, blurred, cv::Size(25, 25));
+    while (cap.read(frame) && !frame.empty() && frame_index < 60) {
+        blurImage(frame, blurred);
+        //blurImageFast(frame, blurred);
+        //cv::blur(frame, blurred, cv::Size(25, 25));
         writer.write(blurred);
         if (frame_index % 10 == 0)
             printf("Processed frame %d\n", frame_index);
