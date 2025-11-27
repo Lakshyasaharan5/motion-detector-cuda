@@ -2,12 +2,16 @@
 
 Detect moving object and stylize static background
 
+### Sample Videos website
+`https://samplelib.com/lib/preview/mp4/sample-5s.mp4`
+
+## Setup and Run programs
 Install OpenCV C++
 ```bash
 sudo dnf install opencv opencv-devel
 ```
 
-Note: Since dnf based opencv uses GStreamer, the output video has to be .avi format
+Note: Since dnf based opencv uses `GStreamer`, the output video has to be `.avi` format
 
 Run a simple CPU program 
 ```bash
