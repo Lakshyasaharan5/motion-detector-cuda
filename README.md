@@ -30,3 +30,12 @@ mpic++ blur_mpi.cpp -o blur_mpi `pkg-config --cflags --libs opencv4`
 # run with different number of processes
 mpirun -np 4 ./blur_mpi <intput video> <output video name>
 ```
+
+Run CPU+MPI+CUDA program
+```bash
+# compile using Makefile
+make
+
+# run
+mpirun -np 4 ./blur_mpi <intput video> <output video name>
+```
