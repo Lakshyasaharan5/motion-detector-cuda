@@ -29,6 +29,8 @@ int main(int argc, char** argv)
 {
     MPI_Init(&argc, &argv);
 
+    double start_time = MPI_Wtime();
+
     int rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
@@ -43,7 +45,7 @@ int main(int argc, char** argv)
     const char* in_name  = argv[1];
     const char* out_name = argv[2];
 
-    int width=0, height=0, chans=3, N=60;
+    int width=0, height=0, chans=3, N=170;
     int frame_bytes=0, total_bytes=0;
 
     unsigned char* big_buffer = NULL;
@@ -175,6 +177,11 @@ int main(int argc, char** argv)
         free(big_buffer);
         free(send_counts);
         free(displs);
+    }
+
+    if (rank == MASTER) {
+        double end_time = MPI_Wtime();
+        printf("Total program time: %.4f seconds\n", end_time - start_time);
     }
 
     MPI_Finalize();
