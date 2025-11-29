@@ -1,0 +1,176 @@
+#include <cuda_runtime.h>
+
+extern "C" 
+void blurImage_cuda(
+    unsigned char *h_in,
+    unsigned char *h_out,
+    int width,
+    int height,
+    int chans,
+    int gx_dim,
+    int gy_dim,
+    int bx_dim,
+    int by_dim
+);
+
+// constant memory filter (max 31x31 radius <= 15)
+__constant__ float d_filter[1024];
+
+
+// Tiled Convolution with Thread Coarsening
+__global__ void blur_kernel(
+    unsigned char *in,
+    unsigned char *out,
+    int width,
+    int height,
+    int chans,
+    int k   
+)
+{
+    int TILE_X = blockDim.x;
+    int TILE_Y = blockDim.y;
+
+    int fullW = TILE_X + 2 * k;
+    int fullH = TILE_Y + 2 * k;
+
+    extern __shared__ unsigned char tile[];
+
+    // Macro for tile access
+    #define TILE_AT(y,x,c) tile[((y) * fullW + (x)) * 3 + (c)]
+
+    int tx = threadIdx.x;
+    int ty = threadIdx.y;
+
+    // each thread loads multiple tile elements in strides
+    for (int y = ty; y < fullH; y += TILE_Y)
+    {
+        for (int x = tx; x < fullW; x += TILE_X)
+        {
+            int gx = blockIdx.x * TILE_X + (x - k);
+            int gy = blockIdx.y * TILE_Y + (y - k);
+
+            if (gx >= 0 && gx < width && gy >= 0 && gy < height)
+            {
+                int g = (gy * width + gx) * chans;
+                TILE_AT(y, x, 0) = in[g + 0];
+                TILE_AT(y, x, 1) = in[g + 1];
+                TILE_AT(y, x, 2) = in[g + 2];
+            }
+            else
+            {
+                TILE_AT(y, x, 0) = 0;
+                TILE_AT(y, x, 1) = 0;
+                TILE_AT(y, x, 2) = 0;
+            }
+        }
+    }
+
+    __syncthreads();
+
+    // only inner TILE_X × TILE_Y threads compute output
+    int ox = blockIdx.x * TILE_X + tx;
+    int oy = blockIdx.y * TILE_Y + ty;
+
+    if (ox >= width || oy >= height)
+        return;
+
+    int tX = tx + k;
+    int tY = ty + k;
+
+    float sumR = 0, sumG = 0, sumB = 0;
+    int filt = 2*k + 1;
+    int fidx = 0;
+
+    // convolution over tile
+    for (int dy = -k; dy <= k; dy++)
+    {
+        for (int dx = -k; dx <= k; dx++)
+        {
+            float w = d_filter[fidx++];
+            int sY = tY + dy;
+            int sX = tX + dx;
+
+            sumR += w * TILE_AT(sY, sX, 0);
+            sumG += w * TILE_AT(sY, sX, 1);
+            sumB += w * TILE_AT(sY, sX, 2);
+        }
+    }
+
+    int outIdx = (oy * width + ox) * chans;
+    out[outIdx + 0] = (unsigned char)sumR;
+    out[outIdx + 1] = (unsigned char)sumG;
+    out[outIdx + 2] = (unsigned char)sumB;
+}
+
+
+
+// wrapper called from C++
+extern "C"
+void blurImage_cuda(
+    unsigned char *h_in,
+    unsigned char *h_out,
+    int width,
+    int height,
+    int chans,
+    int gx_dim,
+    int gy_dim,
+    int bx_dim,
+    int by_dim
+)
+{
+    static unsigned char *d_in  = nullptr;
+    static unsigned char *d_out = nullptr;
+    static bool gpu_initialized = false;
+    static int allocated_bytes = 0;
+
+    int size_bytes = width * height * chans;
+
+    // Allocate GPU buffers once
+    if (!gpu_initialized || size_bytes != allocated_bytes)
+    {
+        if (d_in)  cudaFree(d_in);
+        if (d_out) cudaFree(d_out);
+
+        cudaMalloc(&d_in,  size_bytes);
+        cudaMalloc(&d_out, size_bytes);
+
+        allocated_bytes = size_bytes;
+        gpu_initialized = true;
+    }
+
+    // Upload filter only once
+    static bool filter_loaded = false;
+    if (!filter_loaded)
+    {
+        int k = 10;
+        int fsize = (2*k + 1) * (2*k + 1);
+
+        float *flt = (float*)malloc(fsize * sizeof(float));
+        float val = 1.0f / fsize;
+        for (int i = 0; i < fsize; i++) flt[i] = val;
+
+        cudaMemcpyToSymbol(d_filter, flt, fsize * sizeof(float));
+        free(flt);
+
+        filter_loaded = true;
+    }
+
+    // Copy input frame to GPU
+    cudaMemcpy(d_in, h_in, size_bytes, cudaMemcpyHostToDevice);
+
+    // Launch kernel
+    dim3 block(bx_dim, by_dim);
+    dim3 grid(gx_dim, gy_dim);
+
+    int k = 10;
+    int fullW = bx_dim + 2*k;
+    int fullH = by_dim + 2*k;
+    size_t smem = fullW * fullH * chans * sizeof(unsigned char);
+
+    blur_kernel<<<grid, block, smem>>>(d_in, d_out,
+                                       width, height, chans, k);
+
+    // Copy output back
+    cudaMemcpy(h_out, d_out, size_bytes, cudaMemcpyDeviceToHost);
+}
+
