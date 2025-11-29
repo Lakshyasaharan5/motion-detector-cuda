@@ -13,29 +13,23 @@ void blurImage_cuda(
     int by_dim
 );
 
-// ------------------------------------------------------------
-// Constant memory filter (max 31x31 = radius <= 15)
-// ------------------------------------------------------------
+// constant memory filter (max 31x31 radius <= 15)
 __constant__ float d_filter[1024];
 
 
-// ============================================================
-// PMPP-Style Tiled Convolution with Thread Coarsening
-// ============================================================
+// Tiled Convolution with Thread Coarsening
 __global__ void blur_kernel(
     unsigned char *in,
     unsigned char *out,
     int width,
     int height,
     int chans,
-    int k               // blur radius
+    int k   
 )
 {
-    // Block dimensions (inner compute region)
     int TILE_X = blockDim.x;
     int TILE_Y = blockDim.y;
 
-    // Full tile (inner + halo)
     int fullW = TILE_X + 2 * k;
     int fullH = TILE_Y + 2 * k;
 
@@ -47,10 +41,7 @@ __global__ void blur_kernel(
     int tx = threadIdx.x;
     int ty = threadIdx.y;
 
-    // ------------------------------------------------------------
-    // Step 1: THREAD-COARSENED TILE LOAD
     // each thread loads multiple tile elements in strides
-    // ------------------------------------------------------------
     for (int y = ty; y < fullH; y += TILE_Y)
     {
         for (int x = tx; x < fullW; x += TILE_X)
@@ -76,9 +67,7 @@ __global__ void blur_kernel(
 
     __syncthreads();
 
-    // ------------------------------------------------------------
-    // Step 2: Only inner TILE_X × TILE_Y threads compute output
-    // ------------------------------------------------------------
+    // only inner TILE_X × TILE_Y threads compute output
     int ox = blockIdx.x * TILE_X + tx;
     int oy = blockIdx.y * TILE_Y + ty;
 
@@ -92,7 +81,7 @@ __global__ void blur_kernel(
     int filt = 2*k + 1;
     int fidx = 0;
 
-    // PMPP-style convolution over tile
+    // convolution over tile
     for (int dy = -k; dy <= k; dy++)
     {
         for (int dx = -k; dx <= k; dx++)
@@ -115,9 +104,7 @@ __global__ void blur_kernel(
 
 
 
-// ============================================================
-// WRAPPER - CALLED FROM YOUR MPI PROGRAM
-// ============================================================
+// wrapper called from C++
 extern "C"
 void blurImage_cuda(
     unsigned char *h_in,
@@ -141,9 +128,6 @@ void blurImage_cuda(
 
     cudaMemcpy(d_in, h_in, size_bytes, cudaMemcpyHostToDevice);
 
-    // ------------------------------------------------------------
-    // Setup filter
-    // ------------------------------------------------------------
     int k = 10;
     int fsize = 2*k + 1;
 
@@ -156,9 +140,6 @@ void blurImage_cuda(
     cudaMemcpyToSymbol(d_filter, temp, fsize*fsize*sizeof(float));
     free(temp);
 
-    // ------------------------------------------------------------
-    // Block/grid from MPI program
-    // ------------------------------------------------------------
     dim3 block(bx_dim, by_dim);
     dim3 grid(gx_dim, gy_dim);
 
@@ -167,14 +148,7 @@ void blurImage_cuda(
     int fullH = by_dim + 2*k;
     size_t smem = fullW * fullH * 3 * sizeof(unsigned char);
 
-    // ------------------------------------------------------------
-    // Launch
-    // ------------------------------------------------------------
-    blur_kernel<<<grid, block, smem>>>(
-        d_in, d_out,
-        width, height, chans,
-        k
-    );
+    blur_kernel<<<grid, block, smem>>>(d_in, d_out, width, height, chans, k);
 
     cudaMemcpy(h_out, d_out, size_bytes, cudaMemcpyDeviceToHost);
 

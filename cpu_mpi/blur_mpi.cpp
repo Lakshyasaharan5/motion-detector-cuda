@@ -23,14 +23,14 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
 
             int idx = y * stride + x * chans;
 
-            // ----- Border: just copy -----
+            // border: just copy 
             if (y < k || y >= height - k || x < k || x >= width - k) {
                 for (int c = 0; c < chans; ++c)
                     out[idx + c] = in[idx + c];
                 continue;
             }
 
-            // ----- Sum neighborhood -----
+            // conv filter
             float sum0 = 0, sum1 = 0, sum2 = 0;
 
             for (int dy = -k; dy <= k; ++dy) {
@@ -44,7 +44,6 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
                 }
             }
 
-            // ----- Store blurred value -----
             out[idx + 0] = (unsigned char)sum0;
             out[idx + 1] = (unsigned char)sum1;
             out[idx + 2] = (unsigned char)sum2;
@@ -70,7 +69,7 @@ int main(int argc, char** argv)
     const char* in_name  = argv[1];
     const char* out_name = argv[2];
 
-    int width, height, chans, N = 30;
+    int width, height, chans, N = 150;
     int frame_bytes, total_bytes;
 
     unsigned char* big_buffer = NULL;  // only rank0 allocates
@@ -146,7 +145,7 @@ int main(int argc, char** argv)
                  my_input, my_bytes, MPI_UNSIGNED_CHAR,
                  0, MPI_COMM_WORLD);
 
-    // === Each rank blurs its own frames ===
+    // Each rank blurs its own frames 
     for (int i=0; i<my_count; i++) {
         unsigned char* src = my_input  + i * frame_bytes;
         unsigned char* dst = my_output + i * frame_bytes;

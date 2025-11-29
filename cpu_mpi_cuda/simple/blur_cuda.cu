@@ -1,8 +1,3 @@
-/*
-  CUDA blur kernel (exact CPU logic)
-  C-style pointers, no OpenCV, no C++ classes
-*/
-
 #include <cuda_runtime.h>
 
 extern "C" 
@@ -18,9 +13,7 @@ void blurImage_cuda(
     int by_dim
 );
 
-/***************************************
- * CUDA KERNEL: simple box blur
- ***************************************/
+// cuda kernel: box blur
 __global__ void blur_kernel(
     unsigned char *in,
     unsigned char *out,
@@ -41,14 +34,13 @@ __global__ void blur_kernel(
 
     int idx = (y * width + x) * chans;
 
-    // ---- Border: copy input ----
+    // border: copy input 
     if (x < k || y < k || x >= width - k || y >= height - k) {
         for (int c = 0; c < chans; c++)
             out[idx + c] = in[idx + c];
         return;
     }
 
-    // ---- Exact same sum logic as CPU ----
     float sum0 = 0, sum1 = 0, sum2 = 0;
 
     for (int dy = -k; dy <= k; dy++) {
@@ -65,9 +57,7 @@ __global__ void blur_kernel(
     out[idx + 2] = (unsigned char)sum2;
 }
 
-/********************************************
- * CUDA WRAPPER (host function called by C++)
- ********************************************/
+// wrapper host function called by C++
 extern "C"
 void blurImage_cuda(
     unsigned char *h_in,
@@ -86,23 +76,18 @@ void blurImage_cuda(
 
     int size = width * height * chans * sizeof(unsigned char);
 
-    // ---- Allocate device memory ----
     cudaMalloc((void**)&d_in,  size);
     cudaMalloc((void**)&d_out, size);
 
-    // ---- Copy frame to device ----
     cudaMemcpy(d_in, h_in, size, cudaMemcpyHostToDevice);
 
-    // ---- Launch kernel ----
     dim3 grid(gx_dim, gy_dim);
     dim3 block(bx_dim, by_dim);
 
     blur_kernel<<<grid, block>>>(d_in, d_out, width, height, chans);
 
-    // ---- Copy blurred frame back ----
     cudaMemcpy(h_out, d_out, size, cudaMemcpyDeviceToHost);
 
-    // ---- Cleanup ----
     cudaFree(d_in);
     cudaFree(d_out);
 }

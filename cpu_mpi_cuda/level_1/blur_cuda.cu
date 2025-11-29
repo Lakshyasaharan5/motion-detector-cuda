@@ -1,8 +1,3 @@
-/*
-  CUDA blur kernel (exact CPU logic)
-  C-style pointers, no OpenCV, no C++ classes
-*/
-
 #include <cuda_runtime.h>
 
 extern "C" 
@@ -18,9 +13,7 @@ void blurImage_cuda(
     int by_dim
 );
 
-/***********************************************
- * CUDA KERNEL: uncessary filter calc moved out
- ***********************************************/
+// cuda kernel: moved kernel calculation outside for little optimization
 __global__ void blur_kernel(
     unsigned char *in,
     unsigned char *out,
@@ -39,7 +32,7 @@ __global__ void blur_kernel(
 
     int idx = (y * width + x) * chans;
 
-    // ---- Border: copy input ----
+    // border: copy input 
     if (x < k || y < k || x >= width - k || y >= height - k) {
         out[idx + 0] = in[idx + 0];
         out[idx + 1] = in[idx + 1];
@@ -47,12 +40,9 @@ __global__ void blur_kernel(
         return;
     }
 
-    // ---- Precompute row base ----
     int base_y = y * width * chans;
-
     float sum0 = 0, sum1 = 0, sum2 = 0;
 
-    // ---- Optimized summation ----
     for (int dy = -k; dy <= k; dy++) {
 
         int row_ptr = base_y + (dy * width * chans);
@@ -73,9 +63,7 @@ __global__ void blur_kernel(
 }
 
 
-/********************************************
- * CUDA WRAPPER (host function called by C++)
- ********************************************/
+// cuda wrapper function called by C++
  extern "C"
 void blurImage_cuda(
     unsigned char *h_in,

@@ -1,9 +1,3 @@
-/*
-  MPI + CUDA Blur
-  EXACT CPU blur logic, executed on GPU
-  C-style pointers, minimal C++ usage
-*/
-
 #include <mpi.h>
 #include <opencv2/opencv.hpp>
 #include <iostream>
@@ -50,7 +44,7 @@ int main(int argc, char** argv)
 
     unsigned char* big_buffer = NULL;
 
-    // ---------- Rank 0 reads video ----------
+    // rank 0 reads video and create big buffer array
     if (rank == MASTER) {
         cv::VideoCapture cap(in_name);
         if (!cap.isOpened()) {
@@ -77,14 +71,14 @@ int main(int argc, char** argv)
         cap.release();
     }
 
-    // ---------- Broadcast metadata ----------
+    // broadcast metadata 
     MPI_Bcast(&width, 1, MPI_INT, MASTER, MPI_COMM_WORLD);
     MPI_Bcast(&height, 1, MPI_INT, MASTER, MPI_COMM_WORLD);
     MPI_Bcast(&chans, 1, MPI_INT, MASTER, MPI_COMM_WORLD);
     MPI_Bcast(&frame_bytes, 1, MPI_INT, MASTER, MPI_COMM_WORLD);
     MPI_Bcast(&N, 1, MPI_INT, MASTER, MPI_COMM_WORLD);
 
-    // ---------- Work division ----------
+    // dynamic work division
     int chunk = N / size;
     int extra = N % size;
 
@@ -97,7 +91,7 @@ int main(int argc, char** argv)
     unsigned char* my_input  = (unsigned char*)malloc(my_bytes);
     unsigned char* my_output = (unsigned char*)malloc(my_bytes);
 
-    // ---------- Prepare scatter arrays ----------
+    // prepare scatter arrays params
     int* send_counts = NULL;
     int* displs      = NULL;
 
@@ -114,19 +108,18 @@ int main(int argc, char** argv)
         }
     }
 
-    // ---------- Scatter frames ----------
+    // scatter frames
     MPI_Scatterv(
         big_buffer, send_counts, displs, MPI_UNSIGNED_CHAR,
         my_input,    my_bytes,            MPI_UNSIGNED_CHAR,
         MASTER, MPI_COMM_WORLD
     );
 
-    // ---------- BLUR EACH FRAME ON GPU ----------
+    // blur each frame on gpu
     for (int i = 0; i < my_count; i++) {
         unsigned char* fin  = my_input  + i * frame_bytes;
         unsigned char* fout = my_output + i * frame_bytes;
 
-        // choose simple block/grid dims
         int bx = 16, by = 16;
         int gx = (width  + bx - 1) / bx;
         int gy = (height + by - 1) / by;
@@ -138,14 +131,14 @@ int main(int argc, char** argv)
         );
     }
 
-    // ---------- Gather results back ----------
+    // gather results back
     MPI_Gatherv(
         my_output, my_bytes, MPI_UNSIGNED_CHAR,
         big_buffer, send_counts, displs, MPI_UNSIGNED_CHAR,
         MASTER, MPI_COMM_WORLD
     );
 
-    // ---------- Rank 0 writes output video ----------
+    // rank 0 writes output video 
     if (rank == MASTER) {
         cv::VideoWriter w(
             out_name,
@@ -169,7 +162,7 @@ int main(int argc, char** argv)
         w.release();
     }
 
-    // ---------- Cleanup ----------
+    // cleanup
     free(my_input);
     free(my_output);
 
