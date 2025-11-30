@@ -4,14 +4,13 @@
 using namespace std;
 
 extern "C" {
-    // NEW CUDA FUNCTION: processes all frames for this rank at once
     void blurFrames_cuda(
-        unsigned char *h_in_all,   // big input buffer
-        unsigned char *h_out_all,  // big output buffer
+        unsigned char *h_in_all,
+        unsigned char *h_out_all,
         int width,
         int height,
         int chans,
-        int frame_count             // number of frames this rank owns
+        int frame_count         
     );
 }
 
@@ -124,19 +123,10 @@ int main(int argc, char** argv)
     if (rank == MASTER)
         printf("[Rank 0] Scatter time: %.4f seconds\n", t1 - t0);
 
-    // ================================================
-    // ONE GPU CALL — process ALL frames for this rank
-    // ================================================
     t0 = MPI_Wtime();
 
-    blurFrames_cuda(
-        my_input,      // big input buffer
-        my_output,     // big output buffer
-        width,
-        height,
-        chans,
-        my_count       // number of frames for this rank
-    );
+    // cuda kernel 
+    blurFrames_cuda(my_input, my_output, width, height, chans, my_count);
 
     t1 = MPI_Wtime();
     printf("[Rank %d] GPU blur time: %.4f seconds\n", rank, t1 - t0);

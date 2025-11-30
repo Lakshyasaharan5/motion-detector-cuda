@@ -48,6 +48,50 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
     }
 }
 
+void blurImageDynamicKernel(const cv::Mat& input, cv::Mat& output)
+{
+    int width  = input.cols;
+    int height = input.rows;
+    int chans  = input.channels();
+
+    output.create(height, width, input.type());
+
+    int k = 10;                 
+    int K = 2*k + 1;           
+    float v = 1.0f / (K * K);  
+
+    std::vector<std::vector<float>> kernel(K, std::vector<float>(K, v));
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+
+            // Skip borders
+            if (y < k || y >= height-k || x < k || x >= width-k) {
+                memcpy(output.ptr<uchar>(y) + x*chans,
+                       input.ptr<uchar>(y) + x*chans,
+                       chans);
+                continue;
+            }
+
+            float sum[3] = {0,0,0};
+
+            for (int ky = -k; ky <= k; ++ky) {
+                for (int kx = -k; kx <= k; ++kx) {
+                    const uchar* p = input.ptr<uchar>(y + ky) + (x + kx)*chans;
+                    float kv = kernel[ky+k][kx+k];
+                    for (int c = 0; c < chans; ++c)
+                        sum[c] += kv * p[c];
+                }
+            }
+
+            uchar* outp = output.ptr<uchar>(y) + x*chans;
+            for (int c = 0; c < chans; ++c)
+                outp[c] = (uchar)sum[c];
+        }
+    }
+}
+
+
 void blurImageFast(const cv::Mat& input, cv::Mat& output)
 {
     int width  = input.cols;
@@ -56,12 +100,11 @@ void blurImageFast(const cv::Mat& input, cv::Mat& output)
 
     output.create(height, width, input.type());
 
-    int k = 2; // radius for 5x5 (kernel size = 2*k + 1 = 5)
+    int k = 2; 
 
-    // TEMP buffer for horizontal pass
     cv::Mat temp(height, width, input.type());
 
-    // ---- HORIZONTAL PASS (1 x 5 box blur) ----
+    // horizontal pass
     for (int y = 0; y < height; ++y) {
         const uchar* in_row = input.ptr<uchar>(y);
         uchar* temp_row = temp.ptr<uchar>(y);
@@ -70,7 +113,6 @@ void blurImageFast(const cv::Mat& input, cv::Mat& output)
             for (int c = 0; c < chans; ++c) {
 
                 int sum = 0;
-                // accumulate 5 horizontal pixels
                 for (int dx = -k; dx <= k; ++dx) {
                     int xx = x + dx;
                     if (xx < 0) xx = 0;
@@ -83,7 +125,7 @@ void blurImageFast(const cv::Mat& input, cv::Mat& output)
         }
     }
 
-    // ---- VERTICAL PASS (5 x 1 box blur) ----
+    // vertical pass
     for (int y = 0; y < height; ++y) {
         uchar* out_row = output.ptr<uchar>(y);
 
@@ -91,7 +133,6 @@ void blurImageFast(const cv::Mat& input, cv::Mat& output)
             for (int c = 0; c < chans; ++c) {
 
                 int sum = 0;
-                // accumulate 5 vertical pixels
                 for (int dy = -k; dy <= k; ++dy) {
                     int yy = y + dy;
                     if (yy < 0) yy = 0;
@@ -132,8 +173,8 @@ int main(int argc, char** argv)
 
     int frame_index = 0;
     cv::Mat frame, blurred;
-    while (cap.read(frame) && !frame.empty() && frame_index < 60) {
-        blurImage(frame, blurred);
+    while (cap.read(frame) && !frame.empty() && frame_index < 150) {
+        blurImageDynamicKernel(frame, blurred);
         //blurImageFast(frame, blurred);
         //cv::blur(frame, blurred, cv::Size(25, 25));
         writer.write(blurred);

@@ -10,22 +10,9 @@ void blurFrames_cuda(
     int frame_count
 );
 
-// constant memory filter (max 31x31 radius <= 15)
 __constant__ float d_filter[1024];
 
-
-// -------------------------------------------------------------
-// Same blur kernel (per-frame processing)
-// -------------------------------------------------------------
-__global__ void blur_kernel(
-    unsigned char *in,
-    unsigned char *out,
-    int width,
-    int height,
-    int chans,
-    int k   
-)
-{
+__global__ void blur_kernel(unsigned char *in, unsigned char *out, int width, int height, int chans, int k) {
     int TILE_X = blockDim.x;
     int TILE_Y = blockDim.y;
 
@@ -97,21 +84,8 @@ __global__ void blur_kernel(
     out[outIdx + 2] = (unsigned char)sumB;
 }
 
-
-
-// -------------------------------------------------------------
-// NEW WRAPPER: Process ALL frames for this MPI rank
-// -------------------------------------------------------------
 extern "C"
-void blurFrames_cuda(
-    unsigned char *h_in_all,
-    unsigned char *h_out_all,
-    int width,
-    int height,
-    int chans,
-    int frame_count
-)
-{
+void blurFrames_cuda(unsigned char *h_in_all, unsigned char *h_out_all, int width, int height, int chans, int frame_count){
     static unsigned char *d_in_all  = nullptr;
     static unsigned char *d_out_all = nullptr;
     static bool gpu_initialized = false;
@@ -120,9 +94,6 @@ void blurFrames_cuda(
     int frame_bytes = width * height * chans;
     int total_bytes = frame_count * frame_bytes;
 
-    // ---------------------------------------------------------
-    // Allocate GPU buffers (one time)
-    // ---------------------------------------------------------
     if (!gpu_initialized || allocated_bytes < total_bytes)
     {
         if (d_in_all)  cudaFree(d_in_all);
@@ -135,9 +106,6 @@ void blurFrames_cuda(
         gpu_initialized = true;
     }
 
-    // ---------------------------------------------------------
-    // Upload filter to constant memory (one time)
-    // ---------------------------------------------------------
     static bool filter_loaded = false;
     if (!filter_loaded)
     {
@@ -154,14 +122,8 @@ void blurFrames_cuda(
         filter_loaded = true;
     }
 
-    // ---------------------------------------------------------
-    // Copy ALL frames to GPU at once
-    // ---------------------------------------------------------
     cudaMemcpy(d_in_all, h_in_all, total_bytes, cudaMemcpyHostToDevice);
 
-    // ---------------------------------------------------------
-    // Launch kernel repeatedly, one launch per frame
-    // ---------------------------------------------------------
     int bx_dim = 16, by_dim = 16;
     int gx_dim = (width  + bx_dim - 1) / bx_dim;
     int gy_dim = (height + by_dim - 1) / by_dim;
@@ -179,15 +141,11 @@ void blurFrames_cuda(
         unsigned char* d_in  = d_in_all  + f * frame_bytes;
         unsigned char* d_out = d_out_all + f * frame_bytes;
 
-        blur_kernel<<<grid, block, smem>>>(d_in, d_out,
-                                           width, height, chans, k);
+        blur_kernel<<<grid, block, smem>>>(d_in, d_out, width, height, chans, k);
     }
 
     cudaDeviceSynchronize();
 
-    // ---------------------------------------------------------
-    // Copy ALL frames back to CPU at once
-    // ---------------------------------------------------------
     cudaMemcpy(h_out_all, d_out_all, total_bytes, cudaMemcpyDeviceToHost);
 }
 

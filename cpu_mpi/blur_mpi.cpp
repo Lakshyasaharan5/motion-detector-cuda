@@ -69,7 +69,7 @@ int main(int argc, char** argv)
     const char* in_name  = argv[1];
     const char* out_name = argv[2];
 
-    int width, height, chans, N = 150;
+    int width, height, chans, N = 60;
     int frame_bytes, total_bytes;
 
     unsigned char* big_buffer = NULL;  // only rank0 allocates
@@ -154,6 +154,9 @@ int main(int argc, char** argv)
         cv::Mat out(height, width, CV_8UC3, dst);
 
         blurImage(in, out);
+
+        if (i % 10 == 0)
+            printf("Rank %d processed local frame %d\n", rank, i);
     }
 
     // Gather results
