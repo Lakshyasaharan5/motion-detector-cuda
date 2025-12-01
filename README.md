@@ -39,3 +39,8 @@ make
 # run
 mpirun -np 4 ./blur_mpi <intput video> <output video name>
 ```
+
+Run MPI on multi node
+```bash
+mpirun -np 8 --hostfile hostfile ./blur_mpi <input file> <output file>
+```
