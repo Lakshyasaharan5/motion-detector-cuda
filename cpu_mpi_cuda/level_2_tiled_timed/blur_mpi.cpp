@@ -40,7 +40,7 @@ int main(int argc, char** argv)
     const char* in_name  = argv[1];
     const char* out_name = argv[2];
 
-    int width=0, height=0, chans=3, N=170;
+    int width=0, height=0, chans=3, N=570;
     int frame_bytes=0, total_bytes=0;
 
     unsigned char* big_buffer = NULL;
