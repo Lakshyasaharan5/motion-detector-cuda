@@ -293,7 +293,7 @@ void motion_mask_cuda(
     absdiff_kernel<<<grid,block>>>(d_gray_curr, d_gray_prev, d_diff,
                                    width,height);
     threshold_kernel<<<grid,block>>>(d_diff, d_mask,
-                                     width,height, 20);
+                                     width,height, 30);
 
     // Step 2: Expand mask to RGB so blur kernel can run
     expand_to_rgb<<<grid,block>>>(d_mask, d_mask_rgb, width,height);
