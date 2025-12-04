@@ -1,7 +1,7 @@
 #include <cuda_runtime.h>
 
 // =======================================================
-// ORIGINAL BLUR KERNEL (unchanged)
+// ORIGINAL BLUR KERNEL
 // =======================================================
 
 __constant__ float d_filter[1024];
@@ -19,7 +19,7 @@ void blurImage_cuda(
     int by_dim
 );
 
-// ------------ TILED GPU BLUR KERNEL (unchanged) ----------
+// ------------ TILED GPU BLUR KERNEL ----------
 __global__ void blur_kernel(
     unsigned char *in,
     unsigned char *out,
@@ -151,7 +151,7 @@ void blurImage_cuda(
 }
 
 // =======================================================
-// MOTION MASK + SNEAKY GPU BLUR
+// MOTION MASK + GPU BLUR
 // =======================================================
 
 // 1-channel kernels remain identical
@@ -240,7 +240,7 @@ void fuse_masks(unsigned char* a, unsigned char* b, unsigned char* out,
 }
 
 // =======================================================
-// MAIN GPU WRAPPER (RETURN SNEAKY-BLURRED MASK)
+// MAIN GPU WRAPPER 
 // =======================================================
 extern "C"
 void motion_mask_cuda(
@@ -298,7 +298,7 @@ void motion_mask_cuda(
     // Step 2: Expand mask to RGB so blur kernel can run
     expand_to_rgb<<<grid,block>>>(d_mask, d_mask_rgb, width,height);
 
-    // Step 3: BLUR THE MASK (sneaky blur)
+    // Step 3: BLUR THE MASK 
     blur_kernel<<<grid,block,
         (bx_dim + 20)*(by_dim + 20)*3>>>(d_mask_rgb,
                                          d_blurred_rgb,
@@ -312,7 +312,7 @@ void motion_mask_cuda(
     fuse_masks<<<grid,block>>>(d_mask, d_blurred_gray, d_final,
                                width,height);
 
-    // Step 6: Return final sneaky mask
+    // Step 6: Return final 
     cudaMemcpy(h_out, d_final, grayBytes, cudaMemcpyDeviceToHost);
 }
 
