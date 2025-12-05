@@ -10,8 +10,8 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
 
     output.create(height, width, input.type());
 
-    const int k = 5;
-    const float kv = 1.0f / 121.0f;
+    const int k = 10;
+    const float kv = 1.0f / 441.0f;
 
     unsigned char* in  = input.data;
     unsigned char* out = output.data;
@@ -69,7 +69,7 @@ int main(int argc, char** argv)
     int width  = (int)cap.get(cv::CAP_PROP_FRAME_WIDTH);
     int height = (int)cap.get(cv::CAP_PROP_FRAME_HEIGHT);
     int chans  = 3;
-    int N      = 40;   
+    int N      = 500;   
 
     cv::VideoWriter writer(
         out_name,

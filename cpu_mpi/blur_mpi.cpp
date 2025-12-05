@@ -3,7 +3,10 @@
 #include <mpi.h>
 #include <opencv2/opencv.hpp>
 
-void blurImage(const cv::Mat& input, cv::Mat& output)
+//
+// Same blur function as CPU version
+//
+void blurFrame(const cv::Mat& input, cv::Mat& output)
 {
     int width  = input.cols;
     int height = input.rows;
@@ -11,8 +14,8 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
 
     output.create(height, width, input.type());
 
-    const int k = 5;
-    const float kv = 1.0f / 121.0f;
+    const int k  = 10;
+    const float kv = 1.0f / 441.0f;
 
     unsigned char* in  = input.data;
     unsigned char* out = output.data;
@@ -23,14 +26,13 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
 
             int idx = y * stride + x * chans;
 
-            // border: just copy 
+            // border: just copy
             if (y < k || y >= height - k || x < k || x >= width - k) {
                 for (int c = 0; c < chans; ++c)
                     out[idx + c] = in[idx + c];
                 continue;
             }
 
-            // conv filter
             float sum0 = 0, sum1 = 0, sum2 = 0;
 
             for (int dy = -k; dy <= k; ++dy) {
@@ -51,7 +53,9 @@ void blurImage(const cv::Mat& input, cv::Mat& output)
     }
 }
 
-
+//
+// MPI version of blur processing
+//
 int main(int argc, char** argv)
 {
     MPI_Init(&argc, &argv);
@@ -61,7 +65,8 @@ int main(int argc, char** argv)
     MPI_Comm_size(MPI_COMM_WORLD, &size);
 
     if (argc < 3) {
-        if (rank == 0) printf("Usage: %s <input> <output>\n", argv[0]);
+        if (rank == 0)
+            printf("Usage: %s <input_video> <output_video>\n", argv[0]);
         MPI_Finalize();
         return 1;
     }
@@ -69,12 +74,18 @@ int main(int argc, char** argv)
     const char* in_name  = argv[1];
     const char* out_name = argv[2];
 
-    int width, height, chans, N = 60;
-    int frame_bytes, total_bytes;
+    int width=0, height=0, chans=3;
+    int frame_bytes=0, total_bytes=0;
+    int N = 6;  
+    double fps = 30.0;
 
-    unsigned char* big_buffer = NULL;  // only rank0 allocates
+    unsigned char* big_buffer = NULL;
 
+    //
+    // Rank 0 loads N frames (same as CPU version)
+    //
     if (rank == 0) {
+
         cv::VideoCapture cap(in_name);
         if (!cap.isOpened()) {
             printf("Error opening video\n");
@@ -84,7 +95,8 @@ int main(int argc, char** argv)
 
         width  = (int)cap.get(cv::CAP_PROP_FRAME_WIDTH);
         height = (int)cap.get(cv::CAP_PROP_FRAME_HEIGHT);
-        chans  = 3;
+        fps    = cap.get(cv::CAP_PROP_FPS);
+        if (fps <= 0) fps = 30;
 
         frame_bytes = width * height * chans;
         total_bytes = N * frame_bytes;
@@ -98,34 +110,43 @@ int main(int argc, char** argv)
             memcpy(big_buffer + idx * frame_bytes, frame.data, frame_bytes);
             idx++;
         }
+
+        N = idx; 
+        total_bytes = N * frame_bytes;
         cap.release();
 
-        printf("Rank 0: Read %d frames into big buffer\n", idx);
+        printf("Rank 0: Loaded %d frames\n", N);
     }
 
-    // Broadcast metadata to all ranks
+    //
+    // Broadcast metadata
+    //
     MPI_Bcast(&width, 1, MPI_INT, 0, MPI_COMM_WORLD);
-    MPI_Bcast(&height, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(&height,1, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Bcast(&chans, 1, MPI_INT, 0, MPI_COMM_WORLD);
-    MPI_Bcast(&frame_bytes, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    MPI_Bcast(&frame_bytes,1, MPI_INT, 0, MPI_COMM_WORLD);
     MPI_Bcast(&N, 1, MPI_INT, 0, MPI_COMM_WORLD);
 
-    // Compute chunk size (dynamic for last rank)
+    //
+    // Calculate my chunk
+    //
     int chunk = N / size;
     int extra = N % size;
 
-    int my_count = (rank < extra) ? chunk + 1 : chunk;
-    int my_offset = (rank < extra) ? rank*(chunk+1)
-                                   : rank*chunk + extra;
+    int my_count  = (rank < extra ? chunk+1 : chunk);
+    int my_offset = (rank < extra ? rank*(chunk+1)
+                                  : rank*chunk + extra);
 
     int my_bytes = my_count * frame_bytes;
 
     unsigned char* my_input  = (unsigned char*)malloc(my_bytes);
     unsigned char* my_output = (unsigned char*)malloc(my_bytes);
 
-    // Prepare counts and displacements only on rank 0
+    //
+    // Prepare scatter offsets on rank 0
+    //
     int* send_counts = NULL;
-    int* displs = NULL;
+    int* displs      = NULL;
 
     if (rank == 0) {
         send_counts = (int*)malloc(size * sizeof(int));
@@ -133,46 +154,54 @@ int main(int argc, char** argv)
 
         int offset = 0;
         for (int r=0; r<size; r++) {
-            int cnt = (r < extra) ? chunk+1 : chunk;
+            int cnt = (r < extra ? chunk+1 : chunk);
             send_counts[r] = cnt * frame_bytes;
             displs[r]      = offset;
             offset        += cnt * frame_bytes;
         }
     }
 
+    //
     // Scatter frames
+    //
     MPI_Scatterv(big_buffer, send_counts, displs, MPI_UNSIGNED_CHAR,
                  my_input, my_bytes, MPI_UNSIGNED_CHAR,
                  0, MPI_COMM_WORLD);
 
-    // Each rank blurs its own frames 
-    for (int i=0; i<my_count; i++) {
+    //
+    // Each rank blurs its own batch of frames (same function as CPU)
+    //
+    for (int i = 0; i < my_count; i++) {
+
         unsigned char* src = my_input  + i * frame_bytes;
         unsigned char* dst = my_output + i * frame_bytes;
 
         cv::Mat in (height, width, CV_8UC3, src);
         cv::Mat out(height, width, CV_8UC3, dst);
 
-        blurImage(in, out);
+        blurFrame(in, out);   // SAME as CPU version
 
-        if (i % 10 == 0)
-            printf("Rank %d processed local frame %d\n", rank, i);
+        if (i % 2 == 0)
+            printf("Rank %d processed frame %d\n", rank, my_offset + i);
     }
 
+    //
     // Gather results
+    //
     MPI_Gatherv(my_output, my_bytes, MPI_UNSIGNED_CHAR,
                 big_buffer, send_counts, displs, MPI_UNSIGNED_CHAR,
                 0, MPI_COMM_WORLD);
 
+    //
+    // Rank 0 writes output video
+    //
     if (rank == 0) {
-        cv::VideoWriter writer(out_name,
-                               cv::VideoWriter::fourcc('M','J','P','G'),
-                               30,
-                               cv::Size(width,height));
-        if (!writer.isOpened()) {
-            printf("Cannot open output video\n");
-            return 1;
-        }
+        cv::VideoWriter writer(
+            out_name,
+            cv::VideoWriter::fourcc('M','J','P','G'),
+            fps,
+            cv::Size(width,height)
+        );
 
         for (int i=0; i<N; i++) {
             unsigned char* src = big_buffer + i * frame_bytes;
@@ -184,9 +213,12 @@ int main(int argc, char** argv)
 
     free(my_input);
     free(my_output);
-    if (rank == 0) free(big_buffer);
-    if (rank == 0) free(send_counts);
-    if (rank == 0) free(displs);
+
+    if (rank == 0) {
+        free(big_buffer);
+        free(send_counts);
+        free(displs);
+    }
 
     MPI_Finalize();
     return 0;

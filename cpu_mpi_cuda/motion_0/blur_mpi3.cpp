@@ -163,9 +163,9 @@ inline void compute_motion_mask(
     }
 
     absdiff_gray(curr_gray, prev_gray, diff, width, height);
-    threshold_binary(diff, mask, width, height, 10, 255);
-    morph_close5x5(mask, temp1, temp2, width, height);
-    dilate5x5(temp1, mask, width, height);
+    threshold_binary(diff, mask, width, height, 20, 255);
+    //morph_close5x5(mask, temp1, temp2, width, height);
+    //dilate5x5(temp1, mask, width, height);
 }
 
 // ============================================================

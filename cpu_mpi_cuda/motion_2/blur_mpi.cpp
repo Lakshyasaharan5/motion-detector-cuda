@@ -4,7 +4,7 @@
 using namespace std;
 
 extern "C" {
-    void motion_mask_cuda(
+    void motion_blur_cuda(
         unsigned char *h_prev,
         unsigned char *h_curr,
         unsigned char *h_out,
@@ -41,8 +41,9 @@ int main(int argc, char** argv)
     const char* in_name  = argv[1];
     const char* out_name = argv[2];
 
-    int width=0, height=0, chans=3, N=300;
+    int width=0, height=0, chans=3, N=345;
     int frame_bytes=0, total_bytes=0;
+    double fps = 30;
 
     unsigned char* big_buffer = NULL;
 
@@ -61,6 +62,9 @@ int main(int argc, char** argv)
         width  = (int)cap.get(cv::CAP_PROP_FRAME_WIDTH);
         height = (int)cap.get(cv::CAP_PROP_FRAME_HEIGHT);
         chans  = 3;
+        double fps = cap.get(cv::CAP_PROP_FPS);
+        if (fps <= 0) fps = 30;  // fallback
+
 
         frame_bytes = width * height * chans;
         total_bytes = N * frame_bytes;
@@ -138,7 +142,7 @@ int main(int argc, char** argv)
         int gx = (width  + bx - 1) / bx;
         int gy = (height + by - 1) / by;
 
-        motion_mask_cuda(prev, curr, fout,
+        motion_blur_cuda(prev, curr, fout,
                          width, height, chans,
                          gx, gy, bx, by);
     }
@@ -165,7 +169,7 @@ int main(int argc, char** argv)
         cv::VideoWriter w(
             out_name,
             cv::VideoWriter::fourcc('M','J','P','G'),
-            30,
+            fps,
             cv::Size(width,height),
             false  // GRAYSCALE
         );

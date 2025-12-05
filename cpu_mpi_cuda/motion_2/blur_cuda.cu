@@ -1,25 +1,7 @@
 #include <cuda_runtime.h>
 
-// =======================================================
-// ORIGINAL BLUR KERNEL
-// =======================================================
-
 __constant__ float d_filter[1024];
 
-extern "C"
-void blurImage_cuda(
-    unsigned char *h_in,
-    unsigned char *h_out,
-    int width,
-    int height,
-    int chans,
-    int gx_dim,
-    int gy_dim,
-    int bx_dim,
-    int by_dim
-);
-
-// ------------ TILED GPU BLUR KERNEL ----------
 __global__ void blur_kernel(
     unsigned char *in,
     unsigned char *out,
@@ -92,69 +74,6 @@ __global__ void blur_kernel(
     out[outIdx+2] = (unsigned char)sumB;
 }
 
-// ------------ BLUR WRAPPER (unchanged) ----------
-extern "C"
-void blurImage_cuda(
-    unsigned char *h_in,
-    unsigned char *h_out,
-    int width,
-    int height,
-    int chans,
-    int gx_dim,
-    int gy_dim,
-    int bx_dim,
-    int by_dim
-)
-{
-    static unsigned char *d_in=nullptr, *d_out=nullptr;
-    static bool init=false;
-    static int allocBytes=0;
-
-    int sizeBytes = width * height * chans;
-
-    if (!init || allocBytes != sizeBytes)
-    {
-        if (d_in)  cudaFree(d_in);
-        if (d_out) cudaFree(d_out);
-
-        cudaMalloc(&d_in,  sizeBytes);
-        cudaMalloc(&d_out, sizeBytes);
-
-        allocBytes = sizeBytes;
-        init = true;
-
-        // upload filter
-        int k = 10;
-        int fsize = (2*k+1)*(2*k+1);
-
-        float* flt = (float*)malloc(fsize*sizeof(float));
-        float v = 1.0f / fsize;
-        for(int i=0;i<fsize;i++) flt[i] = v;
-
-        cudaMemcpyToSymbol(d_filter, flt, fsize*sizeof(float));
-        free(flt);
-    }
-
-    cudaMemcpy(d_in, h_in, sizeBytes, cudaMemcpyHostToDevice);
-
-    dim3 block(bx_dim, by_dim);
-    dim3 grid(gx_dim, gy_dim);
-
-    int k = 10;
-    int fullW = bx_dim + 2*k;
-    int fullH = by_dim + 2*k;
-    size_t smem = fullW * fullH * chans;
-
-    blur_kernel<<<grid,block,smem>>>(d_in, d_out, width, height, chans, k);
-
-    cudaMemcpy(h_out, d_out, sizeBytes, cudaMemcpyDeviceToHost);
-}
-
-// =======================================================
-// MOTION MASK + GPU BLUR
-// =======================================================
-
-// 1-channel kernels remain identical
 __global__
 void to_gray_kernel(unsigned char* in, unsigned char* out,
                     int width, int height, int chans)
@@ -197,7 +116,6 @@ void threshold_kernel(unsigned char* in,
     out[i] = (in[i] > T ? 255 : 0);
 }
 
-// Convert 1-channel mask to 3-channel
 __global__
 void expand_to_rgb(unsigned char* in, unsigned char* out,
                    int width, int height)
@@ -212,7 +130,6 @@ void expand_to_rgb(unsigned char* in, unsigned char* out,
     out[o]=out[o+1]=out[o+2]=v;
 }
 
-// Convert blurred RGB mask back to grayscale
 __global__
 void rgb_to_gray(unsigned char* in, unsigned char* out,
                  int width, int height)
@@ -226,7 +143,6 @@ void rgb_to_gray(unsigned char* in, unsigned char* out,
     out[y*width+x] = (r+g+b)/3;
 }
 
-// max(original_mask, blurred_mask)
 __global__
 void fuse_masks(unsigned char* a, unsigned char* b, unsigned char* out,
                 int width, int height)
@@ -239,11 +155,8 @@ void fuse_masks(unsigned char* a, unsigned char* b, unsigned char* out,
     out[i] = max(a[i], b[i]);
 }
 
-// =======================================================
-// MAIN GPU WRAPPER 
-// =======================================================
 extern "C"
-void motion_mask_cuda(
+void motion_blur_cuda(
     unsigned char* h_prev,
     unsigned char* h_curr,
     unsigned char* h_out,
@@ -293,7 +206,7 @@ void motion_mask_cuda(
     absdiff_kernel<<<grid,block>>>(d_gray_curr, d_gray_prev, d_diff,
                                    width,height);
     threshold_kernel<<<grid,block>>>(d_diff, d_mask,
-                                     width,height, 30);
+                                     width,height, 40);
 
     // Step 2: Expand mask to RGB so blur kernel can run
     expand_to_rgb<<<grid,block>>>(d_mask, d_mask_rgb, width,height);
